@@ -11,3 +11,6 @@ running it.
 - [Solaris 64](solaris64/) is a 60 FPS four-act 3D synthwave demoscene
   production using direct hardware RDP rendering and a real-time 6-voice
   stereo synthesizer.
+- [Abyss](abyss/) dives into Mandelbrot, two Julia sets and the Newton
+  fractal at 60 fps in n64js. The N64 CPU draws every pixel and the
+  64-second loop includes an original stereo score.
