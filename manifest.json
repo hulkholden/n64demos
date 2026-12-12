@@ -18,6 +18,15 @@
       "compression": "gzip",
       "thumbnail": "thumbnails/Solaris64.png",
       "source": "https://github.com/hulkholden/n64demos/tree/main/solaris64"
+    },
+    {
+      "id": "abyss",
+      "name": "Abyss",
+      "description": "Dives into Mandelbrot, two Julia sets and the Newton fractal at 60 fps in n64js, drawn entirely on the N64 CPU with an original stereo score.",
+      "rom": "roms/Abyss.z64.gz",
+      "compression": "gzip",
+      "thumbnail": "thumbnails/Abyss.png",
+      "source": "https://github.com/hulkholden/n64demos/tree/main/abyss"
     }
   ]
 }

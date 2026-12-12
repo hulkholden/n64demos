@@ -27,7 +27,7 @@ A real-time 60 FPS 3D graphics and procedural synthwave audio demoscene producti
 ## Building & Running
 
 ```bash
-./build.sh
+make
 ```
 
-This builds `solaris64.z64` in the current directory. Load `solaris64.z64` in [n64js](https://github.com/hulkholden/n64js) or copy it onto an EverDrive 64 / SummerCart64 for real Nintendo 64 hardware.
+This builds `build/solaris64.z64` (`./build.sh` also runs `make`). Load `build/solaris64.z64` in [n64js](https://hulkholden.github.io/n64js/) or copy it onto an EverDrive 64 / SummerCart64 for real Nintendo 64 hardware.

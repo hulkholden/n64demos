@@ -1,35 +1,60 @@
-name: Deploy Demo ROMs to GitHub Pages
+name: Build and Deploy Demos to GitHub Pages
 
 on:
-  release:
-    types: [published]
   push:
     branches: [main]
-    paths:
-      - 'manifest.json'
-      - '*/*.png'
-      - '.github/workflows/pages.yml'
+    tags:
+      - 'v*'
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: pages
-  cancel-in-progress: false
+  group: pages-${{ github.event_name == 'pull_request' && github.event.pull_request.number || 'deploy' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
+    if: github.event_name != 'push' || !startsWith(github.ref, 'refs/tags/') || github.event.created == true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
 
-      - name: Download release ROMs
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+          cache-dependency-path: 'requirements.txt'
+
+      - name: Install Python dependencies
+        run: python3 -m pip install -r requirements.txt
+
+      - name: Install Rust toolchains
         run: |
-          mkdir -p raw_roms
-          gh release download --repo "${{ github.repository }}" --pattern '*.z64' --dir raw_roms
+          set -euo pipefail
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          channels=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' */rust-toolchain.toml | sort -u)
+          for channel in $channels; do
+            rustup toolchain install "$channel" --profile minimal --component rust-src --component rustfmt
+          done
+
+      - name: Cache nust64
+        id: nust64-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/nust64
+          key: ${{ runner.os }}-${{ runner.arch }}-nust64-0.4.1
+
+      - name: Install nust64
+        if: steps.nust64-cache.outputs.cache-hit != 'true'
+        run: |
+          rustup toolchain install stable --profile minimal
+          cargo +stable install nust64 --version 0.4.1 --locked
+
+      - name: Build demos
+        run: make PYTHON=python3
 
       - name: Stage and compress site
         shell: bash
@@ -40,29 +65,40 @@ jobs:
           mkdir -p _site/roms _site/thumbnails
           cp manifest.json _site/
 
-          for rom in raw_roms/*.z64; do
-            base=$(basename "$rom")
-            gzip -9 -n -c "$rom" > "_site/roms/${base}.gz"
+          jq -r '.demos[].id' manifest.json | while read -r dir; do
+            roms=("$dir"/build/*.z64)
+            if [ "${#roms[@]}" -eq 0 ]; then
+              echo "No built .z64 ROM found under $dir/build/" >&2
+              exit 1
+            fi
+            for rom in "${roms[@]}"; do
+              base=$(basename "$rom")
+              gzip -9 -n -c "$rom" > "_site/roms/${base}.gz"
+              gzip -t "_site/roms/${base}.gz"
+            done
+            for img in "$dir"/*.png; do
+              cp "$img" "_site/thumbnails/"
+            done
           done
 
-          for img in */*.png; do
-            cp "$img" "_site/thumbnails/"
-          done
-
-          # Verify every ROM and thumbnail referenced in manifest.json exists.
+          # Verify every ROM and thumbnail referenced in manifest.json exists and is non-empty.
           jq -r '.demos[] | .rom, (.thumbnail // empty)' _site/manifest.json | while read -r rel; do
-            if [ ! -f "_site/$rel" ]; then
-              echo "Missing staged asset referenced by manifest.json: $rel" >&2
+            if [ ! -s "_site/$rel" ]; then
+              echo "Missing or empty staged asset referenced by manifest.json: $rel" >&2
               exit 1
             fi
           done
 
+          ls -lh _site/roms _site/thumbnails
+
       - uses: actions/upload-pages-artifact@v4
+        if: github.event_name != 'pull_request'
         with:
           path: _site
 
   deploy:
     needs: build
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       pages: write
