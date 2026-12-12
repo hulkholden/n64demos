@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "demos": [
+    {
+      "id": "starwake",
+      "name": "Starwake",
+      "description": "Follows a celestial manta through four landscapes set to an original stereo score.",
+      "rom": "roms/Starwake.z64.gz",
+      "compression": "gzip",
+      "thumbnail": "thumbnails/Starwake.png",
+      "source": "https://github.com/hulkholden/n64demos/tree/main/starwake"
+    },
+    {
+      "id": "solaris64",
+      "name": "Solaris 64",
+      "description": "A 60 FPS four-act 3D synthwave demoscene production using direct hardware RDP rendering and a real-time 6-voice stereo synthesizer.",
+      "rom": "roms/solaris64.z64.gz",
+      "compression": "gzip",
+      "thumbnail": "thumbnails/Solaris64.png",
+      "source": "https://github.com/hulkholden/n64demos/tree/main/solaris64"
+    }
+  ]
+}
