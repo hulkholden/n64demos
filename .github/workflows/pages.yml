@@ -1,0 +1,77 @@
+name: Deploy Demo ROMs to GitHub Pages
+
+on:
+  release:
+    types: [published]
+  push:
+    branches: [main]
+    paths:
+      - 'manifest.json'
+      - '*/*.png'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Download release ROMs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p raw_roms
+          gh release download --repo "${{ github.repository }}" --pattern '*.z64' --dir raw_roms
+
+      - name: Stage and compress site
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+
+          mkdir -p _site/roms _site/thumbnails
+          cp manifest.json _site/
+
+          for rom in raw_roms/*.z64; do
+            base=$(basename "$rom")
+            gzip -9 -n -c "$rom" > "_site/roms/${base}.gz"
+          done
+
+          for img in */*.png; do
+            cp "$img" "_site/thumbnails/"
+          done
+
+          # Verify every ROM and thumbnail referenced in manifest.json exists.
+          jq -r '.demos[] | .rom, (.thumbnail // empty)' _site/manifest.json | while read -r rel; do
+            if [ ! -f "_site/$rel" ]; then
+              echo "Missing staged asset referenced by manifest.json: $rel" >&2
+              exit 1
+            fi
+          done
+
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v5
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
