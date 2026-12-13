@@ -15,6 +15,9 @@ running it.
   dives into Mandelbrot, two Julia sets and the Newton fractal at 60 fps in
   n64js. The N64 CPU draws every pixel and the 64-second loop includes an
   original stereo score.
+- [After Hours](afterhours/) ([Play in n64js](https://hulkholden.github.io/n64js/?demo=afterhours))
+  takes you through a shifting first-person labyrinth of fluorescent corridors
+  and surreal galleries. Contains flickering lights and brief flashes of static.
 
 ## Building all demos
 
