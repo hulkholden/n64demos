@@ -1,7 +1,7 @@
 //! AI streams the ambience, a pair of staggered room reflections and
 //! one-shots. Buffer time, rather than renderer time, advances every voice.
 use crate::{hw, world::Game, ASSETS};
-const BASE: usize = 19 * 4096;
+
 const HUM: usize = 72000;
 const SHOE: usize = 8400;
 const SWITCH: usize = 960;
@@ -107,8 +107,8 @@ impl Mixer {
     pub fn stream(&mut self, g: &Game) {
         let here = g.at(g.x as i32, g.z as i32);
         let target = (here.light(g.tick) * 92.) as i32 + 59;
-        let depth = ((g.z - 6.) * 2.).clamp(0., 56.) as i32;
-        let drone = depth + if here.item != 0 { 29 } else { 0 };
+        let depth = ((g.z - crate::world::GALLERY as f32 + 4.) * 2.).clamp(0., 56.) as i32;
+        let drone = depth + if (1..6).contains(&here.item) { 29 } else { 0 };
         let mut snow = 0;
         for z in g.z as i32 - 1..=g.z as i32 + 1 {
             for x in g.x as i32 - 1..=g.x as i32 + 1 {

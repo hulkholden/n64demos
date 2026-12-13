@@ -1,9 +1,15 @@
 //! One map unit is a 3.2 m ceiling bay. Positive Z goes into the building.
 use crate::{cos, sin, sound::Mixer};
-pub const W: usize = 27;
-pub const H: usize = 39;
-pub const START: i32 = 13;
-pub const END: i32 = 36;
+pub const W: usize = 35;
+pub const START: i32 = W as i32 / 2;
+pub const GALLERY: i32 = 75;
+pub const END: i32 = GALLERY + 29;
+pub const H: usize = END as usize + 3;
+pub const OFFICE: u8 = 7;
+
+const CHANGE: u8 = 1;
+const VANISH: u8 = 2;
+pub const ALTERED: u8 = 3;
 
 #[derive(Clone, Copy, Default)]
 #[repr(C)]
@@ -13,6 +19,8 @@ pub struct Cell {
     pub high: bool,
     pub sign: u8,
     pub salt: u8,
+    pub facing: i8, // 0 looks towards -Z, +/-1 faces down a lateral corridor
+    pub memory: u8,
 }
 
 impl Cell {
@@ -76,6 +84,8 @@ pub struct Game {
     old_buttons: u32,
     pub guide: [u8; W * H],
     pub guiding: bool,
+    focus: usize,
+    attention: u8,
 }
 
 impl Game {
@@ -100,6 +110,8 @@ impl Game {
             old_buttons: 0,
             guide: [0; W * H],
             guiding: false,
+            focus: 0,
+            attention: 0,
         };
         g.build(seed, 0);
         g
@@ -154,6 +166,157 @@ impl Game {
         }
     }
 
+    // A labelled route runs the length of the floor. Furniture occupies
+    // the blind extensions of the corners, leaving the turning space clear.
+    fn bend(&mut self, x: i32, z: i32, next: i32, turn: i32, end: i32) {
+        let dir = if next < x { 2 } else { 3 };
+        for k in z..turn {
+            self.room(x, k, 0, 0, false);
+            self.mark(x, k, 1);
+        }
+        for i in x.min(next)..=x.max(next) {
+            self.room(i, turn, 0, 0, false);
+            self.mark(i, turn, dir);
+        }
+        for k in turn..=end {
+            self.room(next, k, 0, 0, false);
+            self.mark(next, k, 1);
+        }
+        if x != next {
+            self.edit(x, turn).sign = dir;
+            let corner = self.edit(next, turn);
+            corner.sign = if next > x { 2 } else { 3 };
+            corner.facing = if next > x { -1 } else { 1 };
+        }
+    }
+
+    fn place(&mut self, x: i32, z: i32, facing: i8, item: u8, memory: u8) {
+        let c = self.edit(x, z);
+        c.lamp = 2;
+        c.item = OFFICE + item;
+        c.facing = facing;
+        c.memory = memory;
+    }
+
+    fn offices(&mut self, rng: &mut Rng) -> (i32, i32) {
+        // Shuffle without replacement. Office supplies first, increasingly
+        // incongruous (but still physical) objects towards the far end.
+        let mut items = core::array::from_fn::<_, 20, _>(|i| i as u8);
+        for i in 0..20 {
+            let limit = if i < 7 { 10 } else { 20 };
+            items.swap(i, i + rng.roll((limit - i) as u32) as usize);
+        }
+        let mut x = START;
+        let mut z = 1;
+        for stage in 0..10 {
+            let step = 4 + rng.roll(6);
+            let d = if x + step > 26 || (x - step >= 8 && rng.roll(2) == 0) {
+                -1
+            } else {
+                1
+            };
+            let next = x + d * step;
+            let turn = 6 + stage * 7 + rng.roll(2);
+            self.bend(x, z, next, turn, turn + 1);
+
+            // A spur leading away from the exit sign. It can double back
+            // and meet the approach again, or become a deep cul-de-sac.
+            let side = x - d * (3 + rng.roll(4));
+            let back = turn - 3 - rng.roll(2);
+            for i in x.min(side)..=x.max(side) {
+                self.room(i, turn, 0, 0, false);
+            }
+            for k in back..turn {
+                self.room(side, k, 0, 0, false);
+            }
+            let join = if stage == 0 || rng.roll(3) != 0 {
+                x
+            } else {
+                x - 2 * d
+            };
+            for i in side.min(join)..=side.max(join) {
+                self.room(i, back, 0, 0, false);
+            }
+            // Some crossroads have a second, dark service passage.
+            if step >= 6 {
+                let shaft = x + d * (2 + rng.roll((step - 3) as u32));
+                for k in turn - 3..turn {
+                    self.room(shaft, k, 0, 0, false);
+                }
+                for j in 1..=rng.roll(3) {
+                    self.room(shaft + d * j, turn - 3, 0, 0, false);
+                }
+            }
+            // A few wider landings break up the single-bay corridors.
+            if stage % 3 == 1 {
+                self.room(next + d, turn + 1, 0, 1, false);
+            }
+            let memory = match stage {
+                0 => 0,
+                1 | 3 | 6 | 9 => CHANGE,
+                5 | 8 => VANISH,
+                _ => 0,
+            };
+            let a = items[stage as usize * 2];
+            let b = items[stage as usize * 2 + 1];
+            let extra = rng.roll(3);
+            for j in 1..=extra + 1 {
+                self.room(next + d * j, turn, 0, 0, false);
+            }
+            if stage == 0 || rng.roll(3) != 0 {
+                self.place(x, turn + 1, 0, a, memory);
+            } else {
+                // Face the player from the far end of the wrong turn.
+                self.place(side - d, turn, d as i8, a, memory);
+            }
+            let effect = if stage == 0 {
+                0
+            } else if stage % 4 == 0 {
+                VANISH
+            } else {
+                CHANGE
+            };
+            self.place(next + d * (extra + 1), turn, -(d as i8), b, effect);
+            x = next;
+            z = turn + 1;
+        }
+        (x, z)
+    }
+
+    fn galleries(&mut self, rng: &mut Rng, mut x: i32, approach: i32) {
+        for k in approach..GALLERY {
+            self.room(x, k, 0, 0, false);
+            self.mark(x, k, 1);
+        }
+        for stage in 0..5 {
+            let z = GALLERY + stage * 6;
+            let next = if stage == 4 {
+                START
+            } else {
+                let dx = 3 + rng.roll(4);
+                if x > 21 || (x > 12 && rng.roll(2) == 0) {
+                    x - dx
+                } else {
+                    x + dx
+                }
+            };
+            self.bend(x, z, next, z + 3, (z + 6).min(END));
+            self.room(x, z, 1 + rng.roll(2), 1, stage >= 2);
+            self.edit(x, z).item = 1 + stage as u8;
+            let s = if next > x { -1 } else { 1 };
+            let side = (x + s * (4 + rng.roll(4))).clamp(1, W as i32 - 2);
+            for i in side.min(x)..=side.max(x) {
+                self.room(i, z, 0, 0, false);
+            }
+            for k in z - 2..=z + 2 {
+                self.room(side, k, 0, 0, false);
+            }
+            x = next;
+        }
+        self.room(START, END - 1, 1, 1, false);
+        self.edit(START, END).item = 6;
+    }
+
     fn build(&mut self, seed: u32, level: u32) {
         self.seed = seed;
         self.tick = 0;
@@ -170,139 +333,93 @@ impl Game {
         self.bob = 0.;
         self.walk = 0.;
         self.torch = false;
+        self.guiding = false;
         self.cells.fill(Cell::default());
         self.guide.fill(0);
-        for k in 1..=7 {
-            self.mark(START, k, 1)
-        }
+        self.focus = 0;
+        self.attention = 0;
         let mut rng = Rng(seed);
-        // Connect the galleries first. Side passages grow from the route
-        // and can meet again, so no room depends on a lucky random walk.
-        let mut x = START;
-        self.room(x, 4, 0, 3, false);
-        let wing = if seed.count_ones() % 2 == 0 { 1 } else { -1 };
-        self.room(x - wing, 2, 1, 1, false);
-        self.room(x + wing, 4, 1, 1, false);
-        self.room(x - 2 * wing, 5, 0, 2, false);
-        for stage in 0..5 {
-            let z = 7 + stage * 6;
-            let next = if stage == 4 {
-                START
-            } else {
-                let dx = 2 + rng.roll(4);
-                if x > 15 || (x > 10 && rng.roll(2) == 0) {
-                    x - dx
-                } else {
-                    x + dx
-                }
-            };
-            let change = z + 2 + rng.roll(2);
-            let high = stage >= 2;
-            self.room(x, z, 1 + rng.roll(2), 1, high);
-            for k in z..=change {
-                self.room(x, k, 0, 0, false)
+        let (x, approach) = self.offices(&mut rng);
+        self.galleries(&mut rng, x, approach);
+        for (i, c) in self.cells.iter_mut().enumerate() {
+            if c.lamp == 0 {
+                continue;
             }
-            for i in x.min(next)..=x.max(next) {
-                self.room(i, change, 0, 0, false)
-            }
-            for k in change..=(z + 6).min(END) {
-                self.room(next, k, 0, 0, false)
-            }
-            self.edit(x, z).item = 1 + stage as u8;
-            let turn = if next < x {
+            let z = (i / W) as i32;
+            c.salt = rng.next() as u8;
+            let roll = rng.roll(100);
+            let (lit, faulty) = if z < GALLERY { (52, 61) } else { (36, 51) };
+            c.lamp = if c.item != 0 || c.sign != 0 || roll < lit {
                 2
-            } else if next > x {
+            } else if roll < faulty {
                 3
+            } else if roll < 69 {
+                4
             } else {
                 1
             };
-            for k in z..change {
-                self.mark(x, k, 1)
-            }
-            for i in x.min(next)..=x.max(next) {
-                self.mark(i, change, turn)
-            }
-            for k in change..=(z + 6).min(END) {
-                self.mark(next, k, 1)
-            }
-            self.edit(x, change).sign = turn;
-            self.edit(next, change + 1).sign = 1;
-            for direction in [-1, 1] {
-                let mut i = x;
-                let mut k = z;
-                for j in 0..5 {
-                    let len = 2 + rng.roll(5);
-                    let dir = if j == 0 {
-                        direction
-                    } else {
-                        rng.roll(2) * 2 - 1
-                    };
-                    for _ in 0..len {
-                        if j % 2 == 0 {
-                            i = (i + dir).clamp(1, W as i32 - 2)
-                        } else {
-                            k = (k + dir).clamp(6, END - 2)
-                        }
-                        self.room(i, k, 0, 0, false);
-                    }
-                    if j % 2 == 1 {
-                        self.room(
-                            i,
-                            k,
-                            1 + rng.roll(2),
-                            1,
-                            k >= 14 && high && rng.roll(2) == 1,
-                        )
-                    }
-                }
-            }
-            x = next;
         }
-        self.room(START, END - 1, 1, 1, false);
-        self.edit(START, END).item = 6;
-        for k in 1..=END {
-            for i in 1..W as i32 - 1 {
-                let c = self.edit(i, k);
-                if c.lamp == 0 {
+        // The opening run always has working tubes and one faulty starter.
+        for (k, lamp) in [(1, 2), (2, 1), (3, 2), (4, 2), (5, 3)] {
+            self.edit(START, k).lamp = lamp;
+        }
+        self.edit(START, 5).salt = 14;
+        self.wayfinding();
+    }
+
+    // Only arm a prop after looking at it for a quarter second. Wait until
+    // the entire footprint is outside the view, including when turning in place.
+    fn observe(&mut self, s: f32, c: f32) {
+        if self.attention >= 15 {
+            let i = self.focus;
+            let x = (i % W) as f32 + 0.5 - self.x;
+            let z = (i / W) as f32 + 0.5 - self.z;
+            let item = &mut self.cells[i];
+            let (w, d) = item.footprint();
+            let along = x * s + z * c;
+            let far = along + w * s.abs() + d * c.abs();
+            let near_side = (x * c - z * s).abs() - w * c.abs() - d * s.abs();
+            if far < 0. || (along < 0.04 && near_side > far) {
+                if item.memory == VANISH {
+                    item.item = 0;
+                }
+                item.memory = ALTERED;
+                self.attention = 0;
+            } else if x * x + z * z > 25. {
+                self.attention = 0;
+            }
+            return;
+        }
+        for k in self.z as i32 - 3..=self.z as i32 + 3 {
+            for i in self.x as i32 - 3..=self.x as i32 + 3 {
+                if !matches!(self.at(i, k).memory, CHANGE | VANISH) {
                     continue;
                 }
-                c.salt = rng.next() as u8;
-                let roll = rng.roll(100);
-                c.lamp = if c.item > 0 || c.sign != 0 {
-                    2
-                } else if roll < 36 {
-                    2
-                } else if roll < 51 {
-                    3
-                } else if roll < 63 {
-                    4
+                let x = i as f32 + 0.5 - self.x;
+                let z = k as f32 + 0.5 - self.z;
+                let d = x * s + z * c;
+                if d < 0.28 || d > 2.7 || (x * c - z * s).abs() > d * 0.46 {
+                    continue;
+                }
+                if (1..24).any(|n| {
+                    let f = n as f32 / 24.;
+                    self.at((self.x + x * f) as i32, (self.z + z * f) as i32)
+                        .lamp
+                        == 0
+                }) {
+                    continue;
+                }
+                let idx = k as usize * W + i as usize;
+                self.attention = if self.focus == idx {
+                    self.attention + 1
                 } else {
                     1
                 };
-                // Occasional extra apparitions off the marked route.
-                if k >= 10 && c.sign == 0 && c.item == 0 && rng.roll(36) == 0 {
-                    c.item = 1 + rng.roll(if k < 18 { 2 } else { 4 }) as u8;
-                }
+                self.focus = idx;
+                return;
             }
         }
-        for (dx, k, lamp) in [
-            (0, 1, 1),
-            (0, 2, 1),
-            (-1, 2, 2),
-            (0, 3, 2),
-            (0, 4, 1),
-            (1, 4, 4),
-            (2, 4, 3),
-            (-2, 4, 1),
-            (0, 5, 3),
-            (0, 6, 1),
-        ] {
-            self.edit(START + wing * dx, k).lamp = lamp;
-        }
-        self.edit(START - wing, 6).lamp = 2;
-        // Let a starter trip within earshot on the initial approach.
-        self.edit(START, 5).salt = 14;
-        self.wayfinding();
+        self.attention = 0;
     }
 
     fn clear(&self, x: f32, z: f32) -> bool {
@@ -316,6 +433,10 @@ impl Game {
         let c = self.at(x as i32, z as i32);
         let dx = x - x as i32 as f32 - 0.5;
         let dz = z - z as i32 as f32 - 0.5;
+        if c.item >= OFFICE {
+            let (w, d) = c.footprint();
+            return dx.abs() > w + 0.083 || dz.abs() > d + 0.083;
+        }
         // The staircase and frames are intentionally permeable.
         !matches!(c.item, 1 | 2 | 5) || dx * dx + dz * dz > 0.049
     }
@@ -384,6 +505,7 @@ impl Game {
         let b = cos(self.yaw);
         let x = self.x + a * self.speed + b * self.side;
         let z = self.z + b * self.speed - a * self.side;
+        self.observe(a, b);
         let old = (self.x, self.z);
         if self.clear(x, self.z) {
             self.x = x

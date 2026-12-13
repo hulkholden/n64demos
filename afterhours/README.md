@@ -1,8 +1,8 @@
 # After Hours
 
 The lift is at the far end of a floor that changes every time you arrive.
-Walk toward the fluorescent hum. Follow the green signs. When the carpet
-changes colour, look up.
+Follow the green signs through the offices. Take a good look at the
+furniture. Try looking back.
 
 ![After Hours running in n64js](AfterHours.png)
 
@@ -56,8 +56,11 @@ before starting the emulator.
 
 The test boots the ROM, walks a complete route using controller input,
 checks that every open tile leads to the lift, visits all five galleries,
-takes the lift and tries Start. It checks framebuffer swaps and the AI queue
-and compares the ambient and walking audio. It reads the two C-layout
+takes the lift and tries Start. It checks that each floor starts with all
+20 ordinary props, that most office bays are narrow and that the main
+route stays clear. It turns away from two objects and back again to check
+both kinds of change. It monitors framebuffer swaps and the AI queue and
+compares the ambient and walking audio. It reads the two C-layout
 structures in `src/world.rs` directly from emulated memory. Update the offsets
 in `check.js` if those fields change.
 
@@ -69,9 +72,16 @@ Physical console performance and compatibility are unverified.
 
 - **Layout.** The cartridge RTC supplies the boot seed at one-second
   resolution. Without an RTC the initial seed is fixed. Start and the lift
-  mix the current seed with elapsed play time. A winding route connects the
-  five galleries. Branching passages grow from it and sometimes reconnect.
-  A flood fill gives each side room a way back to the main route.
+  mix the current seed with elapsed play time. Each 35 × 107 grid has ten
+  sections of office corridors, with loops and blind turns off the main
+  route. Only the final stretch opens into the five galleries. A flood
+  fill gives every side passage a way back to the lift.
+- **Furniture.** `furniture.py` compiles twenty models and their alternate
+  states into quads, face planes and collision bounds. `decals.py` draws
+  64 × 32 RGBA16 panels for signs, machine fronts and other small details.
+  The first section is stable. Further on, some props react to a sustained
+  glance. The game checks line of sight and waits until the whole object
+  has left the field of view before changing it once for that floor.
 - **Graphics.** The CPU traces a fan of rays to cull hidden rooms, clips
   the visible polygons, then writes perspective-correct shaded triangle
   packets directly to the RDP. The edge walker uses quarter-scanline Y
@@ -79,6 +89,8 @@ Physical console performance and compatibility are unverified.
   the original projected vertices. A depth buffer handles the floating props.
   The RSP is idle. Adjacent bays share light samples. The tube starters
   control the ceiling, wallpaper, carpet and electrical sounds together.
+  Each floor starts with cool white tubes. The coloured lighting and low
+  drone come in as the player reaches the galleries.
 - **Audio.** The 24 kHz stereo mixer combines a looping mains hum, four
   footfalls driven by distance walked, fluorescent starters, TV noise and
   low beating tones. Each nearby failing light plays one recording per cycle,

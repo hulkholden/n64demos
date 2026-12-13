@@ -5,7 +5,7 @@ ELF = target/n64/release/afterhours
 .PHONY: all check
 all: $(ROM)
 
-target/assets.bin: assets.py chair.obj samples/TRP-574100.wav samples/mmaruska-232447.wav
+target/assets.bin: assets.py furniture.py decals.py chair.obj samples/TRP-574100.wav samples/mmaruska-232447.wav
 	$(PYTHON) assets.py
 
 $(ELF): target/assets.bin $(wildcard src/*.rs) build.rs .cargo/config.toml Cargo.toml Cargo.lock rust-toolchain.toml linker.ld n64.json

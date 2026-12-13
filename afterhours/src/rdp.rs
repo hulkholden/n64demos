@@ -28,6 +28,9 @@ impl V {
 }
 
 pub const FLAT: u32 = 100;
+pub fn rgba16(id: u32) -> bool {
+    (12..16).contains(&id) || (id >= 18 && id != FLAT)
+}
 pub const FOCAL: f32 = 167.;
 pub struct List {
     pos: u32,
@@ -76,7 +79,7 @@ impl List {
     fn tile(&mut self, id: u32, w: u32, h: u32) {
         let physical = (ASSETS.0.as_ptr() as u32 & 0x1fffffff) + 4096 * (1 + id);
         let extent = ((w - 1) << 14) | ((h - 1) << 2);
-        let (format, line) = if (12..16).contains(&id) {
+        let (format, line) = if rgba16(id) {
             (0x100000, w / 4)
         } else {
             (0x880000, w / 8)
@@ -97,7 +100,7 @@ impl List {
         if id == FLAT {
             self.cmd(0xfcffffff, 0xfffe793c); // shade only
         } else {
-            self.tile(id, 64, if (12..16).contains(&id) { 32 } else { 64 });
+            self.tile(id, 64, if rgba16(id) { 32 } else { 64 });
             self.cmd(0xfc127e24, 0xfffff9fc); // TEXEL0 * SHADE, alpha from SHADE
         }
         self.material = id;

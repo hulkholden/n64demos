@@ -6,6 +6,9 @@ from pathlib import Path
 from random import Random
 from struct import pack
 
+from decals import EXTRA
+from furniture import compile_models
+
 rng = Random(4167)
 blob = bytearray()
 for i in range(1024):
@@ -189,6 +192,10 @@ texture(lambda x,y: (38 if y%5 < 3 else 161) if 4<x<59 and 5<y<58 else 192)
 
 # Build mono sources for the real-time stereo mixer at 24 kHz.
 assert len(blob) == 4096*19
+Path('target').mkdir(exist_ok=True)
+letters.update(EXTRA)
+compile_models(blob, glyph)
+audio_start = len(blob)
 rate = 24000
 
 
@@ -243,7 +250,7 @@ def starter(name):
             raise ValueError(f'{name} must be 24 kHz mono 16-bit PCM')
         samples = f.readframes(f.getnframes())
     # The R4300 reads signed big-endian halfwords directly from the bank.
-    start = (len(blob)-19*4096)//2
+    start = (len(blob)-audio_start)//2
     blob.extend(samples[i ^ 1] for i in range(len(samples)))
     return f'{start}..{start+len(samples)//2}'
 
@@ -254,8 +261,8 @@ for i in range(4):
 pcm(switch())
 pcm([sin(x*pi/512)*32760 for x in range(1024)])
 starters = [starter(name) for name in ('TRP-574100', 'mmaruska-232447')]
-Path('target').mkdir(exist_ok=True)
 Path('target/starters.rs').write_text(
+    f'const BASE: usize = {audio_start};\n'
     'const STARTERS: [core::ops::Range<usize>; 2] = [' + ', '.join(starters) + '];\n')
 Path('target/assets.bin').write_bytes(blob)
 

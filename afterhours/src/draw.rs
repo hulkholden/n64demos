@@ -3,7 +3,7 @@ use crate::{
     cos,
     rdp::{List, FLAT, FOCAL, V},
     sin,
-    world::{Cell, Game, H, W},
+    world::{Cell, Game, GALLERY, OFFICE, W},
 };
 type P = (f32, f32, f32);
 struct Scene<'a> {
@@ -43,7 +43,7 @@ impl Scene<'_> {
     }
 
     fn surface(&mut self, tex: u32, color: u32, pts: [P; 4], light: [f32; 4]) {
-        let h = if (12..16).contains(&tex) { 31. } else { 63. };
+        let h = if crate::rdp::rgba16(tex) { 31. } else { 63. };
         let mut q = [V::default(); 4];
         for i in 0..4 {
             q[i] = self.vertex(pts[i], light[i]);
@@ -203,12 +203,15 @@ impl Scene<'_> {
         let x = i as f32;
         let z = k as f32;
         let key = cell.light(g.tick);
-        let depth = k + g.level.min(3) as i32 * 7;
+        // Re-enter the same institutional palette on every floor. The first
+        // impossible object is still lit like ordinary office furniture.
+        let depth = k - GALLERY;
+        let office = depth < 5;
         let (paper, carpet, ceil) = match depth {
-            ..=11 => (0xffe382, 0xd7ad65, 0xfff9d6),
-            12..=17 => (0xf2bd86, 0x9f5943, 0xffecd1),
-            18..=23 => (0x9fe4ce, 0x458b82, 0xd5fff7),
-            24..=29 => (0xf4a3ae, 0x923255, 0xffdae8),
+            ..=4 => (0xe7deaa, 0xaaa48c, 0xf4fff9),
+            5..=10 => (0xf2bd86, 0x9f5943, 0xffecd1),
+            11..=16 => (0x9fe4ce, 0x458b82, 0xd5fff7),
+            17..=22 => (0xf4a3ae, 0x923255, 0xffdae8),
             _ => (0xeb6143, 0x823022, 0xffaf8d),
         };
         let mut light = [[0.; 3]; 3];
@@ -250,7 +253,36 @@ impl Scene<'_> {
                 };
             }
         }
-        if range > 10. {
+        if cell.item >= OFFICE && range < 10. {
+            // Wrap a soft contact shadow around the actual footprint. Retain
+            // the carpet UVs and light samples along shared tile edges.
+            let (w, d) = cell.footprint();
+            let mut inner = floor;
+            for (i, v) in inner.iter_mut().enumerate() {
+                let u = (i % 3) as f32 - 1.;
+                let t = (i / 3) as f32 - 1.;
+                let a = 0.5 + u * w;
+                let b = 0.5 + t * d;
+                *v = self.vertex((x + a, 0., z + b), 0.045 + 0.11 * (u * u + t * t));
+                v.u = a * 63.;
+                v.v = b * 63.;
+            }
+            for (a, b) in [
+                (0, 1),
+                (1, 2),
+                (2, 5),
+                (5, 8),
+                (8, 7),
+                (7, 6),
+                (6, 3),
+                (3, 0),
+            ] {
+                self.list
+                    .face(1, carpet, [floor[a], floor[b], inner[b], inner[a]]);
+            }
+            self.list
+                .face(1, carpet, [inner[0], inner[2], inner[8], inner[6]]);
+        } else if range > 10. {
             let mut q = [floor[0], floor[2], floor[8], floor[6]];
             for v in &mut q {
                 v.light += key * 0.10 * (1.07 - 0.031 * range).clamp(0., 1.)
@@ -301,7 +333,7 @@ impl Scene<'_> {
                     let p = |u: f32, v: f32| (x + u, y - 0.006, z + 0.5 + side + v);
                     self.surface(
                         FLAT,
-                        0xfffdef,
+                        if office { 0xf7ffff } else { 0xfffdef },
                         [
                             p(0.29, -0.026),
                             p(0.71, -0.026),
@@ -312,7 +344,11 @@ impl Scene<'_> {
                     );
                 }
             }
-            self.glow(roof(0.5, 0.5), 0.63, 0xfff8bb70);
+            self.glow(
+                roof(0.5, 0.5),
+                0.63,
+                if office { 0xe2fff452 } else { 0xfff8bb70 },
+            );
         }
         for (dx, dz) in [(0, 1), (1, 0), (-1, 0), (0, -1)] {
             let adjacent = g.at(i + dx, k + dz);
@@ -336,24 +372,32 @@ impl Scene<'_> {
             }
         }
         if cell.sign != 0 {
+            // Face the incoming leg of each bend, including lateral turns.
+            let span = |w: f32| match cell.facing {
+                -1 => (0., 0., -w),
+                1 => (0., 0., w),
+                _ => (w, 0., 0.),
+            };
             self.panel(
                 12 + cell.sign as u32,
                 0xffffff,
-                (x + 0.5, 0.69, z + 0.49),
-                (0.217, 0., 0.),
+                (x + 0.5, 0.69, z + 0.5),
+                span(0.217),
                 0.137,
                 1.,
             );
             self.panel(
                 FLAT,
                 0x272019,
-                (x + 0.5, 0.827, z + 0.49),
-                (0.009, 0., 0.),
+                (x + 0.5, 0.827, z + 0.5),
+                span(0.009),
                 y - 0.827,
                 1.,
             );
         }
-        if range < 25. && (1..6).contains(&cell.item) {
+        if range < 25. && cell.item >= OFFICE {
+            self.furniture(cell, x + 0.5, z + 0.5, key);
+        } else if range < 25. && (1..6).contains(&cell.item) {
             self.object(cell.item, x + 0.5, z + 0.5)
         }
     }
@@ -362,7 +406,9 @@ impl Scene<'_> {
         // Grid traversal is used only to cull rooms. The RDP draws the
         // actual geometry, so furniture and ceiling heights are independent.
         let g = self.game;
-        let mut seen = [false; W * H];
+        // Rays stop within nine bays. A rolling window keeps the clear
+        // cost independent of the size of the floor.
+        let mut seen = [0u32; 32];
         for j in 0..=96 {
             let ray = (j as f32 - 48.) / 49.;
             let dx = self.s + self.c * ray;
@@ -387,9 +433,10 @@ impl Scene<'_> {
                 if g.at(i, k).lamp == 0 {
                     break;
                 }
-                let idx = i as usize + k as usize * W;
-                if !seen[idx] {
-                    seen[idx] = true;
+                let row = &mut seen[k as usize & 31];
+                let bit = 1 << (i & 31);
+                if *row & bit == 0 {
+                    *row |= bit;
                     self.bay(i, k);
                 }
                 if tx.min(tz) > 5.85 {
@@ -433,5 +480,7 @@ pub fn render(g: &Game, frame: u32) -> u32 {
     }
     l.end()
 }
+#[path = "furniture.rs"]
+mod furniture;
 #[path = "props.rs"]
 mod props;
