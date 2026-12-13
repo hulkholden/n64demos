@@ -1,0 +1,10 @@
+# Moulded seat, back, painted tube frame. Local Z up, facing -Y.
+seat = box(54,53,8,at=(0,0,48)) | bevel(vertical,5)
+back = box(52,6,42,at=(0,0,0)) | bevel(vertical,2) | rot(-9,0,0) | move(0,23,76)
+def leg(x,y) = box(4,4,44,at=(x,y,22))
+a = leg(-22,-21)
+b = leg(22,-21)
+c = leg(-22,21)
+d = leg(22,21)
+left = box(3,4,34,at=(-21,18,63))
+right = box(3,4,34,at=(21,18,63))

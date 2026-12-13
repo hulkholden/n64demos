@@ -27,6 +27,15 @@
       "compression": "gzip",
       "thumbnail": "thumbnails/Abyss.png",
       "source": "https://github.com/hulkholden/n64demos/tree/main/abyss"
+    },
+    {
+      "id": "afterhours",
+      "name": "After Hours",
+      "description": "Explore a shifting first-person labyrinth of fluorescent corridors and surreal galleries. Contains flickering lights and brief flashes of static.",
+      "rom": "roms/AfterHours.z64.gz",
+      "compression": "gzip",
+      "thumbnail": "thumbnails/AfterHours.png",
+      "source": "https://github.com/hulkholden/n64demos/tree/main/afterhours"
     }
   ]
 }
